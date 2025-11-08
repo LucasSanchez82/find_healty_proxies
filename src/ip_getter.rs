@@ -1,6 +1,6 @@
 use std::result::Result::Ok;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Semaphore};
 use tracing::debug;
 use tracing::error;
 use tracing::info;
@@ -17,18 +17,15 @@ impl IpGetter {
     pub async fn get() -> anyhow::Result<()> {
         // Use Arc<Mutex<>> to share state between tasks
         let proxies_vec = Arc::new(Mutex::new(Vec::new()));
-        let output_healthy_file = Arc::new(Mutex::new(
-            OpenOptions::new()
-                .create(true) // Create if doesn't exist
-                .append(true) // Append to end (don't overwrite)
-                .open("output_healthy.txt")
-                .await?
-        ));
+        let output_lines = Arc::new(Mutex::new(Vec::new()));
+
+        // Limit concurrent proxy tests to avoid overwhelming the system
+        // Increased to 200 for better parallelism (adjust based on your system)
+        let semaphore = Arc::new(Semaphore::new(200));
 
         match tokio::fs::read("output.json").await {
             Ok(file) => {
                 info!("Status code OK");
-                // info!("{}",);
                 let file_str = String::from_utf8_lossy(&file);
                 let json_file: ProxyRoot = serde_json::from_str(&file_str).expect("expect file");
 
@@ -43,19 +40,20 @@ impl IpGetter {
 
                     // Clone the Arc for each task
                     let proxies_vec_clone = Arc::clone(&proxies_vec);
-                    let output_file_clone = Arc::clone(&output_healthy_file);
+                    let output_lines_clone = Arc::clone(&output_lines);
+                    let semaphore_clone = Arc::clone(&semaphore);
 
                     // Spawn each task with owned values
                     let handle = tokio::spawn(async move {
+                        // Acquire semaphore permit to limit concurrency
+                        let _permit = semaphore_clone.acquire().await.unwrap();
+
                         if test_proxy_nested(&proxie).await.unwrap_or(false) {
                             info!("✓ Proxy {} is healthy", proxie.proxy);
 
                             // Lock and update shared state
                             proxies_vec_clone.lock().await.push(proxie.proxy.clone());
-
-                            let mut file = output_file_clone.lock().await;
-                            file.write_all(line.as_bytes()).await.unwrap();
-                            file.sync_all().await.unwrap();
+                            output_lines_clone.lock().await.push(line);
                         }
                     });
 
@@ -67,7 +65,11 @@ impl IpGetter {
                     let _ = handle.await;
                 }
 
-                // Write the final results
+                // Write all results at once (batch write)
+                let output_text = output_lines.lock().await.join("");
+                tokio::fs::write("output_healthy.txt", output_text).await?;
+
+                // Write the final JSON results
                 let proxies = proxies_vec.lock().await;
                 tokio::fs::write(
                     "output_healthy.json",

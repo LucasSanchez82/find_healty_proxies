@@ -5,6 +5,7 @@ use tracing_subscriber::fmt;
 use tracing_subscriber::prelude::__tracing_subscriber_SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 
+mod config_manager;
 mod ip_getter;
 mod proxy_struct;
 mod proxy_tester;
