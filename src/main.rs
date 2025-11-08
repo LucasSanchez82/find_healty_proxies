@@ -17,7 +17,7 @@ async fn main() {
         .with(EnvFilter::from_default_env())
         .init();
     println!("Hello, world!");
-    match IpGetter::get().await {
+    match IpGetter::get(None, None).await {
         Ok(result) => {}
         Err(_) => error!("the get ip didn't worked"),
     };
