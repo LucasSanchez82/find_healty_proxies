@@ -1,0 +1,96 @@
+use std::result::Result::Ok;
+use std::sync::Arc;
+use tokio::sync::Mutex;
+use tracing::debug;
+use tracing::error;
+use tracing::info;
+
+use tokio::fs::OpenOptions;
+use tokio::io::AsyncWriteExt;
+
+use crate::proxy_struct::ProxyNested;
+use crate::proxy_struct::ProxyRoot;
+use crate::proxy_tester::test_proxy_nested;
+pub struct IpGetter();
+
+impl IpGetter {
+    pub async fn get() -> anyhow::Result<()> {
+        // Use Arc<Mutex<>> to share state between tasks
+        let proxies_vec = Arc::new(Mutex::new(Vec::new()));
+        let output_healthy_file = Arc::new(Mutex::new(
+            OpenOptions::new()
+                .create(true) // Create if doesn't exist
+                .append(true) // Append to end (don't overwrite)
+                .open("output_healthy.txt")
+                .await?
+        ));
+
+        match tokio::fs::read("output.json").await {
+            Ok(file) => {
+                info!("Status code OK");
+                // info!("{}",);
+                let file_str = String::from_utf8_lossy(&file);
+                let json_file: ProxyRoot = serde_json::from_str(&file_str).expect("expect file");
+
+                let mut handles = Vec::new();
+
+                for proxie in json_file.proxies {
+                    let line = format!(
+                        "find a proxy with  : {} [{}]\n",
+                        proxie.proxy, proxie.ip_data.isp
+                    );
+                    debug!("{}", line);
+
+                    // Clone the Arc for each task
+                    let proxies_vec_clone = Arc::clone(&proxies_vec);
+                    let output_file_clone = Arc::clone(&output_healthy_file);
+
+                    // Spawn each task with owned values
+                    let handle = tokio::spawn(async move {
+                        if test_proxy_nested(&proxie).await.unwrap_or(false) {
+                            info!("✓ Proxy {} is healthy", proxie.proxy);
+
+                            // Lock and update shared state
+                            proxies_vec_clone.lock().await.push(proxie.proxy.clone());
+
+                            let mut file = output_file_clone.lock().await;
+                            file.write_all(line.as_bytes()).await.unwrap();
+                            file.sync_all().await.unwrap();
+                        }
+                    });
+
+                    handles.push(handle);
+                }
+
+                // Wait for all tasks to complete
+                for handle in handles {
+                    let _ = handle.await;
+                }
+
+                // Write the final results
+                let proxies = proxies_vec.lock().await;
+                tokio::fs::write(
+                    "output_healthy.json",
+                    serde_json::to_string(&*proxies)?,
+                ).await?;
+            }
+
+            Err(_) => {
+                error!("an error appear during read of output.json");
+                let response = reqwest::get("https://api.proxyscrape.com/v4/free-proxy-list/get?request=get_proxies&proxy_format=protocolipport&format=json").await?;
+                info!("{:#?}", response);
+                if response.status().is_success() {
+                    info!("Status code OK");
+                    let body: serde_json::Value =
+                        response.json().await.expect("The body throw an Error");
+                    tokio::spawn(tokio::fs::write("output.json", body.to_string()));
+                    info!("File writed at output.json")
+                } else {
+                    error!("Status code error")
+                };
+            }
+        }
+
+        Ok(())
+    }
+}
