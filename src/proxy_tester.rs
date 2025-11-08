@@ -1,7 +1,7 @@
 use reqwest::{Client, Proxy};
 use std::sync::OnceLock;
 use std::time::Duration;
-use tracing::{debug, error, info};
+use tracing::{debug, error};
 
 // Global HTTP client without proxy for making test requests
 static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();

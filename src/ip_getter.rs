@@ -1,35 +1,35 @@
 use std::result::Result::Ok;
 use std::sync::Arc;
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::Mutex;
 use tracing::debug;
 use tracing::error;
 use tracing::info;
 
-use tokio::fs::OpenOptions;
-use tokio::io::AsyncWriteExt;
-
-use crate::proxy_struct::ProxyNested;
 use crate::proxy_struct::ProxyRoot;
 use crate::proxy_tester::test_proxy_nested;
 pub struct IpGetter();
 
 impl IpGetter {
     pub async fn get() -> anyhow::Result<()> {
-        // Use Arc<Mutex<>> to share state between tasks
-        let proxies_vec = Arc::new(Mutex::new(Vec::new()));
-        let output_lines = Arc::new(Mutex::new(Vec::new()));
-
-        // Limit concurrent proxy tests to avoid overwhelming the system
-        // Increased to 200 for better parallelism (adjust based on your system)
-        let semaphore = Arc::new(Semaphore::new(200));
-
         match tokio::fs::read("output.json").await {
             Ok(file) => {
                 info!("Status code OK");
                 let file_str = String::from_utf8_lossy(&file);
                 let json_file: ProxyRoot = serde_json::from_str(&file_str).expect("expect file");
 
-                let mut handles = Vec::new();
+                let total_proxies = json_file.proxies.len();
+                info!("Testing {} proxies", total_proxies);
+
+                // Pre-allocate vectors with estimated capacity (reduces reallocations)
+                let proxies_vec = Arc::new(Mutex::new(Vec::with_capacity(total_proxies / 10)));
+                let output_lines = Arc::new(Mutex::new(Vec::with_capacity(total_proxies / 10)));
+
+                // Use semaphore to limit concurrency
+                use tokio::sync::Semaphore;
+                let semaphore = Arc::new(Semaphore::new(200));
+
+                // Pre-allocate task handles vector
+                let mut handles = Vec::with_capacity(total_proxies);
 
                 for proxie in json_file.proxies {
                     let line = format!(
@@ -75,6 +75,8 @@ impl IpGetter {
                     "output_healthy.json",
                     serde_json::to_string(&*proxies)?,
                 ).await?;
+
+                info!("Found {} healthy proxies out of {}", proxies.len(), total_proxies);
             }
 
             Err(_) => {
