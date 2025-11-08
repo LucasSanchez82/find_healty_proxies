@@ -3,18 +3,7 @@ use std::sync::OnceLock;
 use std::time::Duration;
 use tracing::{debug, error};
 
-// Global HTTP client without proxy for making test requests
-static HTTP_CLIENT: OnceLock<Client> = OnceLock::new();
-
-fn get_http_client() -> &'static Client {
-    HTTP_CLIENT.get_or_init(|| {
-        Client::builder()
-            .timeout(Duration::from_secs(5)) // Reduced from 10s to 5s
-            .danger_accept_invalid_certs(true)
-            .build()
-            .expect("Failed to build HTTP client")
-    })
-}
+use crate::config_manager::ConfigManager;
 
 pub async fn test_proxy_health(protocol: &str, ip: &str, port: i64) -> anyhow::Result<bool> {
     // Build the proxy URL based on protocol
@@ -32,12 +21,12 @@ pub async fn test_proxy_health(protocol: &str, ip: &str, port: i64) -> anyhow::R
 
     // Create a proxy configuration
     let proxy = Proxy::all(&proxy_url)?;
-
+    let conf = ConfigManager::instance();
     // Build client with timeout and proxy
     let client = Client::builder()
         .proxy(proxy)
-        .timeout(Duration::from_secs(3)) // Reduced to 3s for faster failure detection
-        .connect_timeout(Duration::from_secs(2)) // Separate connect timeout
+        .timeout(Duration::from_secs(conf.timeout_seconds as u64)) // Reduced to 3s for faster failure detection
+        .connect_timeout(Duration::from_secs(conf.connect_timeout_seconds as u64)) // Separate connect timeout
         .pool_max_idle_per_host(0) // Disable connection pooling for proxies
         .danger_accept_invalid_certs(true)
         .build()?;
