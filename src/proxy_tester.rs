@@ -1,5 +1,4 @@
 use reqwest::{Client, Proxy};
-use std::sync::OnceLock;
 use std::time::Duration;
 use tracing::{debug, error};
 

@@ -18,7 +18,7 @@ async fn main() {
         .init();
     println!("Hello, world!");
     match IpGetter::get(None, None).await {
-        Ok(result) => {}
+        Ok(_result) => {}
         Err(_) => error!("the get ip didn't worked"),
     };
 }

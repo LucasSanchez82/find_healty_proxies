@@ -22,8 +22,8 @@ impl IpGetter {
         let config = ConfigManager::instance();
 
         // Parse the main proxy list
-        let mut proxy_list: ProxyRoot = serde_json::from_str(&json_content)
-            .expect("Failed to parse proxy JSON file");
+        let mut proxy_list: ProxyRoot =
+            serde_json::from_str(&json_content).expect("Failed to parse proxy JSON file");
 
         // Parse and merge existing healthy proxies if provided
         if let Some(healthy_content) = healthy_file_content {
@@ -47,10 +47,7 @@ impl IpGetter {
         let mut task_handles = Vec::with_capacity(total_proxies);
 
         for proxy in proxy_list.proxies {
-            let log_line = format!(
-                "Found proxy: {} [{}]\n",
-                proxy.proxy, proxy.ip_data.isp
-            );
+            let log_line = format!("Found proxy: {} [{}]\n", proxy.proxy, proxy.ip_data.isp);
             debug!("{}", log_line);
 
             // Clone Arc references for each task
@@ -114,8 +111,8 @@ impl IpGetter {
         match tokio::fs::read(OUTPUT_JSON_FILE).await {
             Ok(file_bytes) => {
                 let json_content = String::from_utf8_lossy(&file_bytes).to_string();
-                let healthy_json = serde_json::to_string(&existing_healthy_proxies)
-                    .unwrap_or_default();
+                let healthy_json =
+                    serde_json::to_string(&existing_healthy_proxies).unwrap_or_default();
                 IpGetter::process_json(json_content, Some(healthy_json)).await?;
             }
             Err(_) => {
